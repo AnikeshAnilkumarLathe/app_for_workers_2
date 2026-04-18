@@ -1,183 +1,199 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
     speak,
     unlockAudioContext,
     playTone,
-    useVoiceCommands,
-    vibrate,
-    type VoiceCommand
+    setTTSLang,
+    useVoiceCommands
 } from './core/Voice';
 
-import { useVolumeKeys } from './core/useVolumeKeys';
-import { VirtualVolumeControls } from './components/VirtualVolumeControls';
+import { STRINGS, tts, type Lang } from './core/i18n';
+import { LanguageSelect } from './components/LanguageSelect';
 import { WageFlow } from './flows/WageFlow';
 import { MoneyFlow } from './flows/MoneyFlow';
 import { GrievanceFlow } from './flows/GrievanceFlow';
+import { VirtualVolumeControls } from './components/VirtualVolumeControls';
 
-type Screen = 'home' | 'wage' | 'money' | 'grievance';
+type Screen = 'lang' | 'home' | 'wage' | 'money' | 'grievance';
 
-const HOME_ITEMS = [
-    { id: 'wage', label: 'वेतन पर्ची', icon: '📄', sub: 'आज कितना बना' },
-    { id: 'money', label: 'पैसे भेजें', icon: '💸', sub: '₹800 घर भेजें' },
-    { id: 'grievance', label: 'शिकायत', icon: '📋', sub: 'गोपनीय रहेगी' },
-] as const;
+const LANG_OPTIONS: Lang[] = ['hi', 'ta', 'bn', 'mr'];
 
 export default function App() {
-    const [screen, setScreen] = useState<Screen>('home');
-    const [unlocked, setUnlocked] = useState(false);
+    const savedLang = (localStorage.getItem('majdoor_lang') as Lang) || null;
+
+    const [lang, setLang] = useState<Lang | null>(savedLang);
+    const [screen, setScreen] = useState<Screen>(savedLang ? 'home' : 'lang');
+
     const [selected, setSelected] = useState(0);
+    const [langIndex, setLangIndex] = useState(0);
 
-    // ✅ Navigation
-    const navigateTo = useCallback((id: Screen) => {
-        vibrate([100, 50, 100]);
-        playTone(523, 0.15);
-        setScreen(id);
-    }, []);
+    // ─────────────────────────────
+    // HOME ITEMS
+    // ─────────────────────────────
+    const HOME_ITEMS = lang ? [
+        { id: 'wage', label: STRINGS[lang].wage, icon: '📄', sub: STRINGS[lang].wageSub },
+        { id: 'money', label: STRINGS[lang].money, icon: '💸', sub: STRINGS[lang].moneySub },
+        { id: 'grievance', label: STRINGS[lang].grievance, icon: '📋', sub: STRINGS[lang].grievanceSub },
+    ] : [];
 
-    // ✅ Voice commands
-    const handleCommand = useCallback((cmd: VoiceCommand) => {
-        if (cmd === '1' || cmd === '2' || cmd === '3') {
-            const index = Number(cmd) - 1;
-            navigateTo(HOME_ITEMS[index].id as Screen);
-        } else if (cmd === 'वापस') {
-            setScreen('home');
-            speak('मुख्य मेनू पर वापस आ गए');
-        }
-    }, [navigateTo]);
+    // ─────────────────────────────
+    // LANGUAGE SELECT HANDLER
+    // ─────────────────────────────
+    const handleLangSelect = (l: Lang) => {
+        localStorage.setItem('majdoor_lang', l);
+        setLang(l);
+        setTTSLang(l);
+        setScreen('home');
 
-    useVoiceCommands(handleCommand, unlocked && screen === 'home');
+        setTimeout(() => {
+            speak(tts(l, 'tts_welcome' as any) || STRINGS[l].tts_welcome);
+        }, 300);
+    };
 
-    // ✅ 🔥 FIX: First interaction (mobile audio unlock)
+    // ─────────────────────────────
+    // 🔊 LANGUAGE SPEECH
+    // ─────────────────────────────
     useEffect(() => {
-        const handleFirstInteraction = async () => {
-            const ok = unlockAudioContext();
+        if (screen === 'lang') {
+            const l = LANG_OPTIONS[langIndex];
 
-            if (ok) {
-                playTone(440, 0.1); // activate audio
-                await speak('शुरू करने के लिए नीचे वाला बटन दबाएं');
+            const labelMap = {
+                hi: 'हिंदी',
+                ta: 'தமிழ்',
+                bn: 'বাংলা',
+                mr: 'मराठी',
+            };
+
+            speak(`${labelMap[l]}. नीचे बटन दबाकर बदलें। ऊपर बटन से चुनें।`);
+        }
+    }, [langIndex, screen]);
+
+    // ─────────────────────────────
+    // 🔊 HOME SPEECH
+    // ─────────────────────────────
+    useEffect(() => {
+        if (lang && screen === 'home') {
+            speak(HOME_ITEMS[selected].label);
+        }
+    }, [selected, screen, lang]);
+
+    // ─────────────────────────────
+    // 🎤 VOICE COMMANDS
+    // ─────────────────────────────
+    const handleCommand = (cmd: string) => {
+        if (screen === 'lang') {
+            if (cmd === '1') handleLangSelect(LANG_OPTIONS[langIndex]);
+        }
+
+        if (screen === 'home' && lang) {
+            if (cmd === '1') {
+                playTone(523, 0.15);
+                setScreen(HOME_ITEMS[selected].id as Screen);
             }
-
-            window.removeEventListener('pointerdown', handleFirstInteraction);
-        };
-
-        window.addEventListener('pointerdown', handleFirstInteraction);
-
-        return () => {
-            window.removeEventListener('pointerdown', handleFirstInteraction);
-        };
-    }, []);
-
-    // ✅ Unlock system
-    const unlock = async () => {
-        const ok = unlockAudioContext();
-
-        if (ok) {
-            setUnlocked(true);
-            playTone(440, 0.2);
-            vibrate(200);
-
-            await speak('नमस्ते मजदूर साथी। आपके लिए तीन विकल्प हैं।');
-            await speak('एक: वेतन पर्ची। दो: पैसे भेजें। तीन: शिकायत।');
-            await speak('बदलने के लिए नीचे वाला बटन। चुनने के लिए ऊपर वाला बटन।');
+            if (cmd === '2' || cmd === 'back') {
+                playTone(330, 0.15);
+                setSelected((p) => (p + 1) % HOME_ITEMS.length);
+            }
         }
     };
 
-    // ✅ Speak selection
-    useEffect(() => {
-        if (unlocked && screen === 'home') {
-            const item = HOME_ITEMS[selected];
-            speak(`विकल्प ${selected + 1}: ${item.label}। ${item.sub}`);
-        }
-    }, [selected, unlocked, screen]);
+    useVoiceCommands(handleCommand, lang ?? 'hi', true);
 
-    // ✅ Hardware keys (if supported)
-    useVolumeKeys({
-        onUp: () => navigateTo(HOME_ITEMS[selected].id as Screen),
-        onDown: () => {
-            playTone(330, 0.1);
-            vibrate(50);
-            setSelected((prev) => (prev + 1) % HOME_ITEMS.length);
-        },
-    });
+    // ─────────────────────────────
+    // ROUTING
+    // ─────────────────────────────
+    if (screen === 'wage') return <WageFlow lang={lang!} onBack={() => setScreen('home')} />;
+    if (screen === 'money') return <MoneyFlow lang={lang!} onBack={() => setScreen('home')} />;
+    if (screen === 'grievance') return <GrievanceFlow lang={lang!} onBack={() => setScreen('home')} />;
 
-    // ── Routing ───────────────────────────────
-    if (screen === 'wage') return <WageFlow onBack={() => setScreen('home')} />;
-    if (screen === 'money') return <MoneyFlow onBack={() => setScreen('home')} />;
-    if (screen === 'grievance') return <GrievanceFlow onBack={() => setScreen('home')} />;
+    // ─────────────────────────────
+    // LANGUAGE SCREEN UI
+    // ─────────────────────────────
+    if (screen === 'lang') {
+        const labelMap = {
+            hi: 'हिंदी',
+            ta: 'தமிழ்',
+            bn: 'বাংলা',
+            mr: 'मराठी',
+        };
 
-    // ── UI ───────────────────────────────────
-    return (
-        <div className="flex flex-col items-center px-4 pt-12 pb-6 min-h-screen bg-slate-950 text-white gap-6 relative">
+        return (
+            <div className="flex flex-col items-center justify-center min-h-screen bg-slate-900 text-white gap-6">
 
-            {!unlocked ? (
-                <div className="flex flex-col items-center justify-center flex-1 gap-8 text-center">
+                <p className="text-3xl font-bold">भाषा चुनें</p>
 
-                    <div className="w-32 h-32 bg-blue-600 rounded-full animate-pulse flex items-center justify-center">
-                        <span className="text-5xl">👂</span>
-                    </div>
-
-                    <div>
-                        <p className="text-4xl font-bold mb-2">मजदूर साथी</p>
-                        <p className="text-slate-400">शुरू करने के लिए नीचे बटन दबाएं</p>
-                    </div>
-
-                    {/* ✅ Virtual unlock button */}
-                    <VirtualVolumeControls
-                        onUp={() => { }}
-                        onDown={unlock}
-                    />
-
+                <div className="flex flex-col gap-4">
+                    {LANG_OPTIONS.map((l, i) => (
+                        <div
+                            key={l}
+                            className={`p-4 rounded-xl border-2 text-xl ${i === langIndex ? 'bg-blue-600 border-white' : 'bg-slate-800 border-slate-700'
+                                }`}
+                        >
+                            {labelMap[l]}
+                        </div>
+                    ))}
                 </div>
-            ) : (
-                <>
-                    <header className="text-center mb-4">
-                        <p className="text-4xl font-black text-blue-500">मजदूर साथी आपकी सेवा में</p>
-                        <p className="text-slate-500 font-medium">वॉल्यूम बटन का प्रयोग करें</p>
-                    </header>
 
-                    <div className="flex flex-col gap-4 w-full max-w-md">
-                        {HOME_ITEMS.map((item, i) => (
-                            <div
-                                key={item.id}
-                                onClick={() => navigateTo(item.id as Screen)}
-                                className={`
-                                    flex items-center gap-6 p-8 rounded-[40px] transition-all
-                                    border-[6px] cursor-pointer
-                                    ${i === selected
-                                        ? 'bg-blue-600 border-white scale-105 shadow-xl'
-                                        : 'bg-slate-900 border-slate-800 opacity-60'}
-                                `}
-                            >
-                                <span className="text-5xl">{item.icon}</span>
+                <VirtualVolumeControls
+                    onUp={() => handleLangSelect(LANG_OPTIONS[langIndex])}
+                    onDown={() => {
+                        playTone(330, 0.1);
+                        setLangIndex((p) => (p + 1) % LANG_OPTIONS.length);
+                    }}
+                />
+            </div>
+        );
+    }
 
-                                <div>
-                                    <p className="text-3xl font-bold">{item.label}</p>
-                                    <p className={`text-lg ${i === selected ? 'text-blue-100' : 'text-slate-500'}`}>
-                                        {item.sub}
-                                    </p>
-                                </div>
-                            </div>
-                        ))}
+    // ─────────────────────────────
+    // HOME UI
+    // ─────────────────────────────
+    const s = STRINGS[lang!];
+
+    return (
+        <div className="flex flex-col items-center px-4 pt-12 pb-24 min-h-screen bg-slate-900 text-white gap-6">
+
+            <p className="text-3xl font-medium">{s.appName}</p>
+            <p className="text-xs text-slate-500">{s.navHint}</p>
+
+            <div className="flex flex-col gap-3 w-full">
+                {HOME_ITEMS.map((item, i) => (
+                    <div
+                        key={item.id}
+                        onClick={() => { setSelected(i); setScreen(item.id as Screen); }}
+                        className={`flex items-center gap-4 p-5 rounded-2xl border-2 ${i === selected ? 'bg-blue-900/40 border-blue-400' : 'bg-slate-800 border-slate-700'
+                            }`}
+                    >
+                        <span className="text-3xl">{item.icon}</span>
+                        <div>
+                            <p className="text-xl">{item.label}</p>
+                            <p className="text-sm text-slate-400">{item.sub}</p>
+                        </div>
                     </div>
+                ))}
+            </div>
 
-                    <footer className="mt-auto p-4 bg-slate-900/50 rounded-2xl border border-slate-800 text-center">
-                        <p className="text-slate-400">
-                            बोलें: <span className="text-white font-bold">"1, 2, 3"</span> या{" "}
-                            <span className="text-white font-bold text-lg">"वापस"</span>
-                        </p>
-                    </footer>
+            <button
+                onClick={() => {
+                    localStorage.removeItem('majdoor_lang');
+                    setLang(null);
+                    setScreen('lang');
+                }}
+                className="mt-auto text-xs text-slate-600 underline"
+            >
+                {s.chooseLanguage}
+            </button>
 
-                    {/* ✅ Virtual controls */}
-                    <VirtualVolumeControls
-                        onUp={() => navigateTo(HOME_ITEMS[selected].id as Screen)}
-                        onDown={() => {
-                            playTone(330, 0.1);
-                            vibrate(50);
-                            setSelected((prev) => (prev + 1) % HOME_ITEMS.length);
-                        }}
-                    />
-                </>
-            )}
+            <VirtualVolumeControls
+                onUp={() => {
+                    playTone(523, 0.15);
+                    setScreen(HOME_ITEMS[selected].id as Screen);
+                }}
+                onDown={() => {
+                    playTone(330, 0.15);
+                    setSelected((p) => (p + 1) % HOME_ITEMS.length);
+                }}
+            />
         </div>
     );
 }

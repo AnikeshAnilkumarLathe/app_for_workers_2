@@ -1,106 +1,74 @@
 import { useEffect, useState, useCallback } from 'react';
-import { speak, playTone, useVoiceCommands, vibrate } from '../core/Voice';
-import { useVolumeKeys } from '../core/useVolumeKeys';
+import { speak, playTone, vibrate, useVoiceCommands } from '../core/Voice';
+import { STRINGS, tts, type Lang } from '../core/i18n';
+import { VirtualVolumeControls } from '../components/VirtualVolumeControls';
 import Button from '../components/Button';
 
 const AMOUNT = 800;
-const RECIPIENT = { name: 'घर', relation: 'घर', upi: '9876543210@jio' };
+const RECIPIENT = {
+    name: { hi: 'घर', ta: 'வீடு', bn: 'বাড়ি', mr: 'घर' },
+};
 
 type Step = 'confirm' | 'sending' | 'done';
+interface Props { lang: Lang; onBack: () => void; }
 
-interface MoneyFlowProps {
-    onBack: () => void;
-}
-
-export const MoneyFlow = ({ onBack }: MoneyFlowProps) => {
+export const MoneyFlow = ({ lang, onBack }: Props) => {
     const [step, setStep] = useState<Step>('confirm');
+    const s = STRINGS[lang];
+    const recipientName = RECIPIENT.name[lang];
 
-    // ✅ FIXED: Robust Audio/Haptic Feedback Loop
     useEffect(() => {
         if (step === 'confirm') {
             vibrate(100);
-            speak(`${RECIPIENT.name} को ₹${AMOUNT} भेजना है? पक्का करने के लिए ऊपर वाला बटन दबाकर रखें।`);
+            speak(tts(lang, 'tts_moneyConfirm', { name: recipientName, amount: AMOUNT }));
         }
         if (step === 'sending') {
-            vibrate([200, 100, 200]); // Intentionality pulse
-            speak('भेज रहे हैं...');
-
-            // Artificial delay to simulate processing & allow feedback to play
-            const timer = setTimeout(() => setStep('done'), 2500);
-            return () => clearTimeout(timer);
+            vibrate([200, 100, 200]);
+            speak(s.tts_moneySending);
+            const t = setTimeout(() => setStep('done'), 2500);
+            return () => clearTimeout(t);
         }
         if (step === 'done') {
-            vibrate([50, 30, 50, 30, 300]); // Success pattern
+            vibrate([50, 30, 50, 30, 300]);
             playTone(660, 0.2);
             setTimeout(() => playTone(880, 0.4), 150);
-            speak(`${RECIPIENT.name} को ₹${AMOUNT} सफलतापूर्वक भेज दिए गए हैं।`);
+            speak(tts(lang, 'tts_moneyDone', { name: recipientName, amount: AMOUNT }));
         }
     }, [step]);
 
-    // ✅ FIXED: Voice Command Integration (Fail-safe)
-    const handleVoice = useCallback((cmd: string) => {
-        if (step === 'confirm' && (cmd === 'हाँ' || cmd === 'yes')) {
-            // We don't trigger 'sending' immediately for safety. 
-            // We guide the user to the physical button to ensure intent.
-            speak("ठीक है। अब पक्का करने के लिए ऊपर वाला बटन दबाकर रखें।");
+    const handleCommand = useCallback((cmd: string) => {
+        if (step === 'confirm' && cmd === 'yes') {
+            speak(s.tts_moneyHoldReminder);
             vibrate(300);
         }
-        if (cmd === 'वापस' || cmd === 'back') {
-            onBack();
-        }
-    }, [step, onBack]);
+        if (cmd === 'back' || cmd === 'no') onBack();
+    }, [step, onBack, s]);
 
-    useVoiceCommands(handleVoice, step !== 'sending');
+    useVoiceCommands(handleCommand, lang, step !== 'sending');
 
-    // ✅ FIXED: Hardware Interaction Logic
-    useVolumeKeys({
-        onUp: () => {
-            if (step === 'confirm') {
-                playTone(440, 0.1);
-                speak("भेजने के लिए बटन को दबाकर रखें।");
-            }
-            if (step === 'done') {
-                onBack();
-            }
-        },
-
-        onDown: () => {
-            if (step !== 'sending') {
-                playTone(330, 0.15);
-                onBack();
-            }
-        },
-    });
     return (
-        <div className="flex flex-col items-center gap-5 px-6 pt-12 pb-8 min-h-screen bg-slate-950 text-white">
+        <div className="flex flex-col items-center gap-5 px-6 pt-12 pb-24 min-h-screen bg-slate-950 text-white">
             {step === 'confirm' && (
                 <>
                     <div className="flex flex-col items-center gap-4 mt-4">
-                        <div className="w-24 h-24 rounded-full bg-blue-600 flex items-center justify-center text-5xl shadow-lg shadow-blue-900/20">
-                            {RECIPIENT.name[0]}
+                        <div className="w-24 h-24 rounded-full bg-blue-600 flex items-center justify-center text-5xl shadow-lg">
+                            {recipientName[0]}
                         </div>
-                        <div className="text-center">
-                            <p className="text-3xl font-bold">{RECIPIENT.name}</p>
-                            <p className="text-xl text-slate-400">{RECIPIENT.relation}</p>
-                        </div>
+                        <p className="text-3xl font-bold">{recipientName}</p>
                     </div>
 
-                    <div className="w-full bg-slate-900 rounded-4xl border-4 border-slate-800 p-10 flex flex-col items-center gap-2 my-4">
-                        <p className="text-lg text-slate-500 font-medium">भेजने की रकम</p>
+                    <div className="w-full bg-slate-900 rounded-3xl border-4 border-slate-800 p-10 flex flex-col items-center gap-2">
+                        <p className="text-lg text-slate-500">{s.sendAmount}</p>
                         <p className="text-7xl font-black text-blue-400">₹{AMOUNT}</p>
                     </div>
 
+                    <div className="p-4 bg-blue-900/20 border-2 border-dashed border-blue-500/50 rounded-2xl text-center w-full">
+                        <p className="text-blue-300 font-medium">{s.speakYes} {s.orPressButton}</p>
+                    </div>
+
                     <div className="flex flex-col gap-4 w-full mt-auto">
-                        <div className="p-4 bg-blue-900/20 border-2 border-dashed border-blue-500/50 rounded-2xl text-center">
-                            <p className="text-blue-300 font-medium italic">बोलें "हाँ" या बटन दबाएं</p>
-                        </div>
-                        <Button
-                            label="▲ पक्का करें (दबाए रखें)"
-                            sublabel="Hold for 1.5 seconds"
-                            variant="up"
-                            onLongPress={() => setStep('sending')}
-                        />
-                        <Button label="▼ रद्द करें (वापस)" variant="down" onPress={onBack} />
+                        <Button label={s.confirmHold} sublabel={s.holdSeconds} variant="up" onLongPress={() => setStep('sending')} />
+                        <Button label={s.cancel} variant="down" onPress={onBack} />
                     </div>
                 </>
             )}
@@ -111,27 +79,32 @@ export const MoneyFlow = ({ onBack }: MoneyFlowProps) => {
                         <div className="w-24 h-24 border-8 border-slate-800 border-t-blue-500 rounded-full animate-spin" />
                         <div className="absolute inset-0 flex items-center justify-center text-2xl">💸</div>
                     </div>
-                    <p className="text-3xl font-bold animate-pulse">पैसे भेज रहे हैं...</p>
+                    <p className="text-3xl font-bold animate-pulse">{s.sending}</p>
                 </div>
             )}
 
             {step === 'done' && (
                 <div className="flex flex-col items-center justify-center flex-1 w-full gap-6">
-                    <div className="w-32 h-32 rounded-full bg-green-500/10 border-4 border-green-500 flex items-center justify-center text-6xl text-green-500 mb-4 animate-bounce">
+                    <div className="w-32 h-32 rounded-full bg-green-500/10 border-4 border-green-500 flex items-center justify-center text-6xl text-green-500 animate-bounce">
                         ✓
                     </div>
-                    <div className="text-center">
-                        <p className="text-5xl font-black mb-2">₹{AMOUNT}</p>
-                        <p className="text-2xl text-green-400 font-bold uppercase tracking-widest">सफल रहा</p>
-                    </div>
-                    <p className="text-slate-400 text-lg">
-                        {RECIPIENT.name} को प्राप्त हुए
-                    </p>
+                    <p className="text-5xl font-black">₹{AMOUNT}</p>
+                    <p className="text-2xl text-green-400 font-bold uppercase tracking-widest">{s.success}</p>
+                    <p className="text-slate-400 text-lg">{recipientName} {s.receivedBy}</p>
                     <div className="w-full mt-10">
-                        <Button label="▼ मुख्य मेनू" variant="down" onPress={onBack} />
+                        <Button label={s.home} variant="down" onPress={onBack} />
                     </div>
                 </div>
             )}
+
+            <VirtualVolumeControls
+                onUp={() => {
+                    if (step === 'confirm') speak(s.tts_moneyHoldReminder);
+                    if (step === 'done') onBack();
+                }}
+                onDown={() => { if (step !== 'sending') onBack(); }}
+                onLongUp={() => { if (step === 'confirm') setStep('sending'); }}
+            />
         </div>
     );
 };
