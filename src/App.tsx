@@ -1,14 +1,12 @@
 import { useState, useEffect } from 'react';
 import {
     speak,
-    unlockAudioContext,
     playTone,
     setTTSLang,
     useVoiceCommands
 } from './core/Voice';
 
 import { STRINGS, tts, type Lang } from './core/i18n';
-import { LanguageSelect } from './components/LanguageSelect';
 import { WageFlow } from './flows/WageFlow';
 import { MoneyFlow } from './flows/MoneyFlow';
 import { GrievanceFlow } from './flows/GrievanceFlow';
